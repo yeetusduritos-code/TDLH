@@ -83,6 +83,24 @@ def main(page: ft.Page):
     def get_border_color(hex_bg: str) -> str:
         return "#19444B" if get_luminance(hex_bg) <= 0.55 else "#CBD5E1"
 
+    def get_viewport_width() -> float:
+        w = getattr(getattr(page, "window", None), "width", None) or getattr(page, "width", None)
+        try:
+            if w and float(w) > 0:
+                return float(w)
+        except Exception:
+            pass
+        return 1200.0
+
+    def is_mobile_platform() -> bool:
+        return getattr(page, "platform", None) in (
+            getattr(ft.PagePlatform, "ANDROID", None),
+            getattr(ft.PagePlatform, "IOS", None),
+        )
+
+    def is_mobile_layout() -> bool:
+        return is_mobile_platform() or (get_viewport_width() < 720.0)
+
     def apply_page_theme():
         page.bgcolor = theme_state["bg"]
         page.theme_mode = ft.ThemeMode.LIGHT if get_luminance(theme_state["bg"]) > 0.55 else ft.ThemeMode.DARK
@@ -94,8 +112,12 @@ def main(page: ft.Page):
         )
 
     page.title = "Habit & Task Tracker"
-    page.window.title_bar_hidden = True
-    page.window.title_bar_buttons_hidden = True
+    if not is_mobile_platform():
+        try:
+            page.window.title_bar_hidden = True
+            page.window.title_bar_buttons_hidden = True
+        except Exception:
+            pass
     page.vertical_alignment = ft.MainAxisAlignment.START
     page.padding = 20
     apply_page_theme()
@@ -433,13 +455,16 @@ def main(page: ft.Page):
         all_dates = dates + [f[0] for f in forecast_pts_data]
         n_total = len(all_dates)
 
-        raw_win_w = getattr(getattr(page, "window", None), "width", None) or getattr(page, "width", None) or 1200
+        mob_view = is_mobile_layout()
+        raw_win_w = get_viewport_width()
         if custom_width is not None:
             width = int(custom_width)
+        elif mob_view:
+            width = max(290, int(raw_win_w - 58))
         else:
             width = max(640, min(1360, int(raw_win_w - 96)))
-        height = int(custom_height) if custom_height is not None else 270
-        pad_l, pad_r, pad_t, pad_b = 46, 28, 32, 34
+        height = int(custom_height) if custom_height is not None else (225 if mob_view else 270)
+        pad_l, pad_r, pad_t, pad_b = (38 if mob_view else 46), (16 if mob_view else 28), 32, 34
         plot_w = width - pad_l - pad_r
         plot_h = height - pad_t - pad_b
 
@@ -542,7 +567,6 @@ def main(page: ft.Page):
             gv_str = f"{gv:.1f}".rstrip("0").rstrip(".")
             g_lbl = f"{goal_short_names.get(g.get('goal_type', 'max'), 'Goal')}: {gv_str} {unit_name}"
 
-            # Pure white base line + crisp black dashes so it is always high-contrast black-and-white striped
             svg_parts.append(
                 f'<line x1="{pad_l}" y1="{gy:.1f}" x2="{width - pad_r}" y2="{gy:.1f}" stroke="#FFFFFF" stroke-width="2.4"/>'
             )
@@ -564,7 +588,7 @@ def main(page: ft.Page):
                 f'<text x="{pad_l + 9}" y="{lbl_y:.1f}" fill="#FFFFFF" font-size="9.5" font-weight="bold" font-family="sans-serif" text-anchor="start">{g_lbl}</text>'
             )
 
-        # 4. Primary Historical Series — Show ALL labels until points are physically closer than 26px
+        # 4. Primary Historical Series
         pts = [(idx_to_x(i), val_to_y(v)) for i, v in enumerate(vals)]
         peak_idx = vals.index(max(vals)) if vals else 0
         px_per_item = hist_span_px / max(1, n_hist)
@@ -670,7 +694,7 @@ def main(page: ft.Page):
                     )
 
         # 7. X-Axis Labels
-        max_x_labels = max(6, int(plot_w // 85))
+        max_x_labels = max(4 if mob_view else 6, int(plot_w // 85))
         step_x = max(1, (n_total - 1) // max_x_labels) if n_total > max_x_labels else 1
         for i, d_str in enumerate(all_dates):
             if i % step_x == 0 or i == n_total - 1:
@@ -688,17 +712,17 @@ def main(page: ft.Page):
         b64 = base64.b64encode(svg_str.encode("utf-8")).decode("utf-8")
         base_img = ft.Image(src=f"data:image/svg+xml;base64,{b64}", width=width, height=height, fit=ft.BoxFit.CONTAIN)
 
-        # --- Clean Hover Layer (Zero Native Tooltips — Instant Readout Pill Only) ---
+        default_hint = "Tap point to inspect" if mob_view else "Hover any point, bar, or average node to inspect"
         hover_readout_txt = ft.Text(
-            "Hover any point, bar, or average node to inspect",
-            size=11,
+            default_hint,
+            size=10 if mob_view else 11,
             weight=ft.FontWeight.W_600,
             color=get_subtext_color(theme_state["surface_card"]),
         )
         hover_readout_pill = ft.Container(
             top=6,
-            right=32,
-            padding=ft.Padding(left=10, right=10, top=4, bottom=4),
+            right=14 if mob_view else 32,
+            padding=ft.Padding(left=8, right=8, top=4, bottom=4),
             border_radius=6,
             bgcolor=theme_state["surface_card"],
             border=make_border(1.5, get_border_color(theme_state["surface_card"])),
@@ -728,11 +752,11 @@ def main(page: ft.Page):
                 hit_top = max(0.0, cy - 6.0)
                 hit_radius = 4
             else:
-                hit_w = 18.0
-                hit_h = 18.0
-                hit_left = max(0.0, cx - 9.0)
-                hit_top = max(0.0, cy - 9.0)
-                hit_radius = 9
+                hit_w = 20.0
+                hit_h = 20.0
+                hit_left = max(0.0, cx - 10.0)
+                hit_top = max(0.0, cy - 10.0)
+                hit_radius = 10
 
             box_ctrl = ft.Container(
                 left=hit_left,
@@ -743,27 +767,36 @@ def main(page: ft.Page):
                 bgcolor=ft.Colors.TRANSPARENT,
             )
 
-            def on_pt_hover(e, c=box_ctrl, lbl_s=readout_str, r_col=active_ring):
-                hovered = (str(e.data).lower() == "true")
-                if hovered:
-                    c.border = make_border(2, r_col)
-                    c.bgcolor = "#22FFFFFF" if get_text_color(bg_base_hex) == "#FFFFFF" else "#22000000"
-                    hover_readout_txt.value = lbl_s
-                    hover_readout_txt.color = r_col
-                    hover_readout_pill.border = make_border(1.5, r_col)
-                else:
-                    c.border = None
-                    c.bgcolor = ft.Colors.TRANSPARENT
-                    hover_readout_txt.value = "Hover any point, bar, or average node to inspect"
-                    hover_readout_txt.color = get_subtext_color(theme_state["surface_card"])
-                    hover_readout_pill.border = make_border(1.5, get_border_color(theme_state["surface_card"]))
+            def show_readout():
+                box_ctrl.border = make_border(2, active_ring)
+                box_ctrl.bgcolor = "#22FFFFFF" if get_text_color(bg_base_hex) == "#FFFFFF" else "#22000000"
+                hover_readout_txt.value = readout_str
+                hover_readout_txt.color = active_ring
+                hover_readout_pill.border = make_border(1.5, active_ring)
                 try:
-                    c.update()
+                    box_ctrl.update()
                     hover_readout_pill.update()
                 except Exception:
                     pass
 
+            def on_pt_hover(e):
+                hovered = (str(e.data).lower() == "true")
+                if hovered:
+                    show_readout()
+                else:
+                    box_ctrl.border = None
+                    box_ctrl.bgcolor = ft.Colors.TRANSPARENT
+                    hover_readout_txt.value = default_hint
+                    hover_readout_txt.color = get_subtext_color(theme_state["surface_card"])
+                    hover_readout_pill.border = make_border(1.5, get_border_color(theme_state["surface_card"]))
+                    try:
+                        box_ctrl.update()
+                        hover_readout_pill.update()
+                    except Exception:
+                        pass
+
             box_ctrl.on_hover = on_pt_hover
+            box_ctrl.on_click = lambda _: show_readout()
             return box_ctrl
 
         for i, (px, py) in enumerate(pts):
@@ -843,6 +876,8 @@ def main(page: ft.Page):
     import wave
     import math
     import struct
+    import random
+    import inspect
     import tempfile
     import platform
     import subprocess
@@ -866,6 +901,37 @@ def main(page: ft.Page):
     current_time_format = saved_settings.get("time_format", "24h")
     notif_sound_enabled = (saved_settings.get("notif_sound", "on") == "on")
 
+    # --- Mobile Haptics Engine (Registered on page.services on Android/iOS only) ---
+    haptic_feedback_ctrl = None
+    try:
+        if is_mobile_platform() and hasattr(ft, "HapticFeedback") and hasattr(page, "services"):
+            haptic_feedback_ctrl = ft.HapticFeedback()
+            if haptic_feedback_ctrl not in page.services:
+                page.services.append(haptic_feedback_ctrl)
+    except Exception:
+        haptic_feedback_ctrl = None
+
+    async def _run_haptic_async(level: str = "light"):
+        try:
+            if haptic_feedback_ctrl is None:
+                return
+            fn = getattr(haptic_feedback_ctrl, f"{level}_impact", None) or getattr(
+                haptic_feedback_ctrl, "light_impact", None
+            )
+            if fn:
+                res = fn()
+                if inspect.isawaitable(res):
+                    await res
+        except Exception:
+            pass
+
+    def trigger_haptic(level: str = "light"):
+        try:
+            page.run_task(_run_haptic_async, level)
+        except Exception:
+            pass
+
+    # --- Three-Tier Marimba & Bell Audio Synthesizer ---
     def _render_bell_wav(wav_path: str, note_events: list, master_gain: float = 0.22):
         """Synthesize warm, overlapping marimba/bell tones with soft overtones."""
         if os.path.exists(wav_path):
@@ -883,10 +949,8 @@ def main(page: ft.Page):
                 if idx >= total_samples:
                     break
                 t = i / sample_rate
-                # Smooth 8ms attack + natural exponential bell decay
                 attack = min(1.0, t / 0.008)
                 env = attack * math.exp(-5.2 * t)
-                # Fundamental + gentle octave overtone + subtle 3rd harmonic for warmth
                 tone = (
                     1.00 * math.sin(2.0 * math.pi * freq * t)
                     + 0.24 * math.sin(2.0 * math.pi * (freq * 2.0) * t) * math.exp(-3.0 * t)
@@ -908,8 +972,24 @@ def main(page: ft.Page):
 
     def _ensure_sound_wav(kind: str = "notification") -> str:
         tmp_dir = tempfile.gettempdir()
-        if kind == "celebration":
-            # Uplifting ascending F-major triad + octave sparkle (F5 -> A5 -> C6 -> F6)
+        if kind == "pop":
+            path = os.path.join(tmp_dir, "habit_pop_chime_v1.wav")
+            events = [
+                (1046.50, 0.00, 0.10),   # C6
+                (1567.98, 0.045, 0.14),  # G6
+            ]
+            return _render_bell_wav(path, events, master_gain=0.16)
+        elif kind == "mastery":
+            path = os.path.join(tmp_dir, "habit_mastery_chime_v1.wav")
+            events = [
+                (523.25, 0.00, 0.30),   # C5
+                (659.25, 0.065, 0.32),  # E5
+                (783.99, 0.13, 0.34),   # G5
+                (987.77, 0.195, 0.38),  # B5
+                (1046.50, 0.26, 0.58),  # C6
+            ]
+            return _render_bell_wav(path, events, master_gain=0.21)
+        elif kind == "celebration":
             path = os.path.join(tmp_dir, "habit_reward_chime_v2.wav")
             events = [
                 (698.46, 0.00, 0.36),   # F5
@@ -919,7 +999,6 @@ def main(page: ft.Page):
             ]
             return _render_bell_wav(path, events, master_gain=0.20)
         else:
-            # Calm, pleasant two-note fifth interval (G5 -> D6)
             path = os.path.join(tmp_dir, "habit_notif_chime_v2.wav")
             events = [
                 (783.99, 0.00, 0.32),   # G5
@@ -947,6 +1026,149 @@ def main(page: ft.Page):
                         continue
         except Exception:
             pass
+
+    # --- Tactile Card Pulse State (Smooth Accent Flash on Task Check-Off) ---
+    pulse_task_key = None
+    _pulse_seq = 0
+    active_pulse_card_ctrl = None
+    active_pulse_badge_ctrl = None
+
+    async def _settle_pulse_card_async(seq_id: int):
+        nonlocal pulse_task_key, active_pulse_card_ctrl, active_pulse_badge_ctrl
+        await asyncio.sleep(0.42)
+        if _pulse_seq != seq_id:
+            return
+        pulse_task_key = None
+        card_c = active_pulse_card_ctrl
+        badge_c = active_pulse_badge_ctrl
+        active_pulse_card_ctrl = None
+        active_pulse_badge_ctrl = None
+        try:
+            if card_c is not None:
+                card_c.border = make_border(1.5, theme_state["accent"])
+                card_c.update()
+            if badge_c is not None:
+                badge_c.bgcolor = theme_state["box"]
+                badge_c.border = make_border(1.5, theme_state["accent"])
+                if hasattr(badge_c, "content") and isinstance(badge_c.content, ft.Row):
+                    for child in badge_c.content.controls:
+                        if isinstance(child, ft.Text):
+                            child.color = theme_state["accent"]
+                        elif isinstance(child, ft.Icon):
+                            child.color = theme_state["accent"]
+                badge_c.update()
+        except Exception:
+            pass
+
+    def trigger_completion_feedback(task_id: int, date_str: str):
+        """Fires crisp marimba pop, light mobile haptic, and accent card highlight pulse."""
+        nonlocal pulse_task_key, _pulse_seq
+        _pulse_seq += 1
+        cur_seq = _pulse_seq
+        pulse_task_key = (task_id, date_str)
+        play_notification_sound("pop")
+        trigger_haptic("light")
+        try:
+            page.run_task(_settle_pulse_card_async, cur_seq)
+        except Exception:
+            pass
+
+    # --- Celebratory Confetti Burst Overlay (100% Day / Week / Month Mastery) ---
+    _confetti_seq = 0
+    confetti_stack = ft.Stack(controls=[], expand=True)
+    confetti_host = ft.Container(
+        left=0,
+        top=0,
+        right=0,
+        height=480,
+        visible=False,
+        content=confetti_stack,
+    )
+
+    async def _animate_confetti_burst(seq_id: int, targets: list):
+        await asyncio.sleep(0.025)
+        if _confetti_seq != seq_id:
+            return
+        for ctrl, end_x, end_y, end_rot in targets:
+            ctrl.left = end_x
+            ctrl.top = end_y
+            ctrl.rotate = end_rot
+            ctrl.opacity = 0.0
+        try:
+            confetti_host.update()
+        except Exception:
+            pass
+        await asyncio.sleep(1.22)
+        if _confetti_seq == seq_id:
+            confetti_stack.controls.clear()
+            confetti_host.visible = False
+            try:
+                confetti_host.update()
+            except Exception:
+                pass
+
+    def trigger_confetti_burst(scope: str = "day"):
+        """Launch a theme-harmonized burst of falling confetti ribbons across the top viewport."""
+        nonlocal _confetti_seq
+        _confetti_seq += 1
+        cur_seq = _confetti_seq
+
+        raw_w = get_viewport_width()
+        count = 26 if scope == "day" else (38 if scope == "week" else 50)
+
+        palette = [
+            theme_state["accent"],
+            "#FBBF24",
+            "#34D399",
+            "#38BDF8",
+            "#C084FC",
+            "#FB7185",
+            "#FFFFFF",
+        ]
+
+        confetti_stack.controls.clear()
+        targets = []
+        min_x = max(24.0, raw_w * 0.12)
+        max_x = max(min_x + 100.0, raw_w * 0.88)
+
+        for _ in range(count):
+            start_x = random.uniform(min_x, max_x)
+            start_y = random.uniform(62.0, 120.0)
+            drift_x = start_x + random.uniform(-120.0, 120.0)
+            drop_y = start_y + random.uniform(200.0, 320.0)
+            start_rot = random.uniform(-1.5, 1.5)
+            end_rot = start_rot + random.uniform(3.5, 8.5) * random.choice([-1, 1])
+
+            is_dot = (random.random() < 0.28)
+            pw = random.randint(6, 9) if is_dot else random.randint(8, 13)
+            ph = pw if is_dot else random.randint(4, 7)
+
+            piece = ft.Container(
+                left=start_x,
+                top=start_y,
+                width=pw,
+                height=ph,
+                bgcolor=random.choice(palette),
+                border_radius=pw // 2 if is_dot else 2,
+                rotate=start_rot,
+                opacity=1.0,
+                animate_position=ft.Animation(1150, ft.AnimationCurve.DECELERATE),
+                animate_rotation=ft.Animation(1150, ft.AnimationCurve.LINEAR),
+                animate_opacity=ft.Animation(1150, ft.AnimationCurve.EASE_IN),
+            )
+            confetti_stack.controls.append(piece)
+            targets.append((piece, drift_x, drop_y, end_rot))
+
+        if confetti_host not in page.overlay:
+            page.overlay.append(confetti_host)
+        confetti_host.visible = True
+        page.update()
+
+        try:
+            page.run_task(_animate_confetti_burst, cur_seq, targets)
+        except Exception:
+            confetti_host.visible = False
+            page.update()
 
     # --- Non-Intrusive Floating Dopamine Celebration Toast (Top-Center Overlay) ---
     _celebration_seq = 0
@@ -1012,8 +1234,8 @@ def main(page: ft.Page):
 
     celebration_toast_host = ft.Container(
         top=62,
-        left=0,
-        right=0,
+        left=12,
+        right=12,
         alignment=ft.Alignment(0, -1),
         content=celebration_toast_card,
     )
@@ -1045,16 +1267,24 @@ def main(page: ft.Page):
             except Exception:
                 pass
 
-    def trigger_celebration_popup(headline: str, subtext: str, is_streak: bool = False):
-        """Show a non-blocking, auto-dismissing top celebration banner with reward chime."""
+    def trigger_celebration_popup(
+        headline: str,
+        subtext: str,
+        is_streak: bool = False,
+        sound_kind: str = "celebration",
+        haptic_level: str = "medium",
+    ):
+        """Show a non-blocking, auto-dismissing top celebration banner with reward chime & haptic."""
         nonlocal _celebration_seq
         _celebration_seq += 1
         cur_seq = _celebration_seq
 
-        play_notification_sound("celebration")
+        play_notification_sound(sound_kind)
+        trigger_haptic(haptic_level)
 
         acc = theme_state["accent"]
         card_bg = theme_state["surface_card"]
+        celebration_toast_card.width = min(480, max(280, int(get_viewport_width() - 28)))
         celebration_toast_card.bgcolor = card_bg
         celebration_toast_card.border = make_border(1.5, acc)
         celeb_icon_badge.bgcolor = acc
@@ -1079,6 +1309,34 @@ def main(page: ft.Page):
             celebration_toast_card.opacity = 1.0
             celebration_toast_card.offset = ft.Offset(0, 0)
             page.update()
+
+    def trigger_mastery_celebration(scope: str = "day", task_count: int = 1):
+        """Celebrate reaching 100% completion on Day, Week, or Month with confetti + fanfare + heavy haptic."""
+        trigger_confetti_burst(scope)
+        if scope == "month":
+            trigger_celebration_popup(
+                headline="👑 100% MONTH MASTERY!",
+                subtext=f"Legendary consistency — all {task_count} tasks for the entire month completed!",
+                is_streak=False,
+                sound_kind="mastery",
+                haptic_level="heavy",
+            )
+        elif scope == "week":
+            trigger_celebration_popup(
+                headline="🏆 100% WEEK MASTERY!",
+                subtext=f"Clean sweep — all {task_count} tasks for this week crushed!",
+                is_streak=False,
+                sound_kind="mastery",
+                haptic_level="heavy",
+            )
+        else:
+            trigger_celebration_popup(
+                headline="★ 100% DAY MASTERY!",
+                subtext=f"All {task_count} task{'s' if task_count != 1 else ''} for today completed — let's go!",
+                is_streak=False,
+                sound_kind="mastery",
+                haptic_level="heavy",
+            )
 
     def format_time_display(time_str: str) -> str:
         if not time_str:
@@ -1362,7 +1620,7 @@ def main(page: ft.Page):
         sound_toggle_btn.content.value = "Sound: On" if notif_sound_enabled else "Sound: Off"
         sound_toggle_btn.icon = ft.Icons.VOLUME_UP_ROUNDED if notif_sound_enabled else ft.Icons.VOLUME_OFF_ROUNDED
         if notif_sound_enabled:
-            play_notification_sound("notification")
+            play_notification_sound("pop")
         page.update()
 
     sound_toggle_btn.on_click = toggle_notif_sound
@@ -1374,11 +1632,10 @@ def main(page: ft.Page):
 
         apply_page_theme()
         rebuild_top_nav()
-        if "settings_gear_btn" in locals() or "settings_gear_btn" in globals():
-            try:
-                settings_gear_btn.icon_color = theme_state["accent"]
-            except Exception:
-                pass
+        try:
+            settings_gear_btn.icon_color = theme_state["accent"]
+        except Exception:
+            pass
 
         sync_unit_popup_theme()
         close_settings_modal()
@@ -1408,21 +1665,12 @@ def main(page: ft.Page):
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 ),
                 ft.Divider(color=get_border_color(theme_state["surface"]), height=4),
-                ft.Text("Time Format & Alerts:", size=11, weight=ft.FontWeight.BOLD, color=theme_state["accent"]),
+                ft.Text("Time Format & Sound:", size=11, weight=ft.FontWeight.BOLD, color=theme_state["accent"]),
                 ft.Row(
                     [
                         time_24_btn,
                         time_12_btn,
                         sound_toggle_btn,
-                        ft.OutlinedButton(
-                            content=ft.Text("Test Alert", size=11, weight=ft.FontWeight.BOLD),
-                            icon=ft.Icons.NOTIFICATIONS_ACTIVE_OUTLINED,
-                            on_click=lambda _: page.run_task(
-                                dispatch_immediate_notification,
-                                "🔔 Habit & Task Tracker",
-                                "Notification banner and chime are working!",
-                            ),
-                        ),
                     ],
                     spacing=8,
                     wrap=True,
@@ -1479,6 +1727,7 @@ def main(page: ft.Page):
     def open_settings_modal(e):
         nonlocal staged_theme
         staged_theme = dict(theme_state)
+        settings_modal_content.width = min(480, max(290, int(get_viewport_width() - 32)))
         settings_modal_content.bgcolor = theme_state["surface"]
         settings_dialog.bgcolor = theme_state["surface"]
         select_edit_target("accent")
@@ -1501,7 +1750,7 @@ def main(page: ft.Page):
     popup_title_text = ft.Text(size=14, weight=ft.FontWeight.BOLD, color=theme_state["accent"])
     popup_amount_field = ft.TextField(
         label="Value",
-        width=190,
+        width=165,
         dense=True,
         autofocus=True,
         on_focus=lambda _: set_typing(True),
@@ -1562,6 +1811,7 @@ def main(page: ft.Page):
             except ValueError:
                 show_message("Please enter a valid number (e.g. 12.5 or 12,5)")
                 return
+        trigger_completion_feedback(popup_task_id, popup_date_str)
         mark_complete_db(popup_task_id, completed_dt=f"{popup_date_str} 12:00:00", amount=amt_val)
         check_and_celebrate_habit_milestones(popup_task_name)
         set_typing(False)
@@ -1632,16 +1882,31 @@ def main(page: ft.Page):
         popup_cancel_btn_text.color = get_subtext_color(card_c)
 
     nav_items = [
-        (0, ft.Icons.CALENDAR_TODAY_ROUNDED, "1: Schedule & Today"),
-        (1, ft.Icons.ADD_CIRCLE_OUTLINE_ROUNDED, "2: Add Task / Habit"),
-        (2, ft.Icons.INBOX_ROUNDED, "3: Backlog Queue"),
-        (3, ft.Icons.GRID_VIEW_ROUNDED, "4: Habits & Heatmap"),
-        (4, ft.Icons.LIST_ALT_ROUNDED, "5: All Database Tasks"),
+        (0, ft.Icons.CALENDAR_TODAY_ROUNDED, "1: Schedule & Today", "Schedule"),
+        (1, ft.Icons.ADD_CIRCLE_OUTLINE_ROUNDED, "2: Add Task / Habit", "Add"),
+        (2, ft.Icons.INBOX_ROUNDED, "3: Backlog Queue", "Backlog"),
+        (3, ft.Icons.GRID_VIEW_ROUNDED, "4: Habits & Heatmap", "Habits"),
+        (4, ft.Icons.LIST_ALT_ROUNDED, "5: All Database Tasks", "All Tasks"),
     ]
+
+    mobile_bottom_nav = ft.NavigationBar(
+        selected_index=0,
+        bgcolor=theme_state["surface"],
+        indicator_color=theme_state["surface_card"],
+        height=64,
+        destinations=[
+            ft.NavigationBarDestination(
+                icon=icon_data,
+                selected_icon=icon_data,
+                label=short_lbl,
+            )
+            for _, icon_data, _, short_lbl in nav_items
+        ],
+    )
 
     def rebuild_top_nav():
         top_nav_row.controls.clear()
-        for idx, icon_data, tip in nav_items:
+        for idx, icon_data, tip, _ in nav_items:
             is_active = (idx == current_view_index)
 
             nav_btn = ft.IconButton(
@@ -1667,6 +1932,10 @@ def main(page: ft.Page):
 
             top_nav_row.controls.append(nav_btn)
 
+        mobile_bottom_nav.selected_index = current_view_index
+        mobile_bottom_nav.bgcolor = theme_state["surface"]
+        mobile_bottom_nav.indicator_color = theme_state["surface_card"]
+
     def switch_view(index):
         nonlocal current_view_index, is_typing
         is_typing = False
@@ -1689,6 +1958,8 @@ def main(page: ft.Page):
             content_area.content = all_tasks_view
             load_all_tasks_view()
         page.update()
+
+    mobile_bottom_nav.on_change = lambda e: switch_view(e.control.selected_index)
 # =============================================================================
 # >>> SECTION A3 END: TOP NAVIGATION, POPUP MODALS & SETTINGS ENGINE <<<
 # =============================================================================
@@ -1732,7 +2003,6 @@ def main(page: ft.Page):
                 h = (r - g) / d + 4.0
             h /= 6.0
 
-        # Scale saturation smoothly from 20% of target at 0% progress up to 100% saturation when full
         scaled_s = s * (0.20 + 0.80 * p)
 
         def hue_to_rgb(p1, p2, t):
@@ -1764,7 +2034,7 @@ def main(page: ft.Page):
         for step in range(1, steps + 1):
             await asyncio.sleep(0.016)
             t = step / steps
-            eased = 1.0 - pow(1.0 - t, 3)  # ease-out-cubic
+            eased = 1.0 - pow(1.0 - t, 3)
             cur_p = start_p + (end_p - start_p) * eased
             pb.value = cur_p
             pb.color = get_saturated_progress_color(cur_p)
@@ -1779,8 +2049,6 @@ def main(page: ft.Page):
     inline_unit_name = ""
     inline_unit_label = ""
     just_opened_unit_id = None
-    active_unit_pill_ctrl = None
-    active_unit_inner_ctrl = None
 
     def format_amt(val) -> str:
         if val is None:
@@ -1846,6 +2114,7 @@ def main(page: ft.Page):
         nonlocal inline_unit_task_id, inline_unit_date_str, inline_unit_name, inline_unit_label, just_opened_unit_id
         has_unit = bool(unit_str and unit_str != "None" and recurrence != "once")
         if has_unit:
+            trigger_completion_feedback(tid, date_str)
             mark_complete_db(tid, completed_dt=f"{date_str} 12:00:00", amount=existing_amt)
             if current_view_index == 0 and current_view_mode == "day":
                 unit_popup_banner.visible = False
@@ -1873,6 +2142,7 @@ def main(page: ft.Page):
                 except Exception:
                     pass
         else:
+            trigger_completion_feedback(tid, date_str)
             mark_complete_db(tid, completed_dt=f"{date_str} 12:00:00")
             check_and_celebrate_habit_milestones(tname)
             show_message(f"✓ {tname}")
@@ -1888,34 +2158,12 @@ def main(page: ft.Page):
         except Exception:
             pass
 
-    async def _expand_unit_pill_smoothly(
-        pill_box: ft.Container,
-        inner_box: ft.Container,
-        tf_box: ft.TextField,
-        target_w: int,
-    ):
-        await asyncio.sleep(0.025)
-        pill_box.width = target_w
-        try:
-            pill_box.update()
-        except Exception:
-            return
-        # Wait for the pill to finish opening before fading in the controls
-        await asyncio.sleep(0.18)
-        inner_box.opacity = 1.0
-        try:
-            inner_box.update()
-        except Exception:
-            pass
-        await asyncio.sleep(0.04)
-        try:
-            tf_box.focus()
-        except Exception:
-            pass
-
     def build_day_tasks_view():
         nonlocal current_day_tasks, selected_task_idx, just_opened_edit_id, active_edit_drawer_ctrl
-        nonlocal inline_unit_task_id, just_opened_unit_id, active_unit_pill_ctrl, active_unit_inner_ctrl
+        nonlocal inline_unit_task_id, just_opened_unit_id, active_pulse_card_ctrl, active_pulse_badge_ctrl
+        active_pulse_card_ctrl = None
+        active_pulse_badge_ctrl = None
+
         target_date_str = current_selected_date.strftime("%Y-%m-%d")
         raw_tasks = fetch_tasks_for_date(target_date_str)
         comp_map = get_completions_for_date(target_date_str)
@@ -1934,8 +2182,10 @@ def main(page: ft.Page):
         pct = (done_cnt / total_cnt) if total_cnt > 0 else 0.0
 
         day_pb_to_animate = None
+        had_prev_day = (progress_state["day"] is not None)
+        prev_day_pct = progress_state["day"] if had_prev_day else pct
+
         if total_cnt > 0:
-            prev_day_pct = progress_state["day"] if progress_state["day"] is not None else 0.0
             progress_state["day"] = pct
             day_pb = ft.ProgressBar(
                 value=prev_day_pct,
@@ -1944,7 +2194,7 @@ def main(page: ft.Page):
                 height=7,
                 border_radius=4,
             )
-            if abs(pct - prev_day_pct) > 0.001:
+            if had_prev_day and abs(pct - prev_day_pct) > 0.001:
                 day_pb_to_animate = (day_pb, prev_day_pct, pct)
 
             status_text = (
@@ -2003,7 +2253,6 @@ def main(page: ft.Page):
             return day_col
 
         drawer_to_animate = None
-        unit_pill_to_animate = None
 
         for idx, t in enumerate(tasks):
             task_id, name, category, _, _, recurrence, _, _, _, note, unit = t[:11]
@@ -2016,6 +2265,7 @@ def main(page: ft.Page):
             is_habit = bool(recurrence and recurrence != "once")
             has_unit = bool(unit and unit != "None" and is_habit)
             is_logging_inline = (has_unit and inline_unit_task_id == task_id)
+            is_pulsing = (pulse_task_key == (task_id, target_date_str))
 
             def toggle_task(
                 e, tid=task_id, tname=name, u_str=unit, rec_str=recurrence, cur_amt=logged_amt
@@ -2033,15 +2283,10 @@ def main(page: ft.Page):
                     show_message(f"↩ {tname}")
                     refresh_schedule_view()
 
-            card_bg = theme_state["surface_card"] if (is_expanded or is_done) else theme_state["box"]
-            is_highlighted = (is_focused or is_expanded or is_done)
+            card_bg = theme_state["surface_card"] if (is_expanded or is_done or is_pulsing) else theme_state["box"]
+            is_highlighted = (is_focused or is_expanded or is_done or is_pulsing)
             border_color = theme_state["accent"] if is_highlighted else get_border_color(theme_state["box"])
-            card_border = ft.Border(
-                top=ft.BorderSide(1.5, border_color),
-                bottom=ft.BorderSide(1.5, border_color),
-                left=ft.BorderSide(3.5, border_color),
-                right=ft.BorderSide(1.5, border_color),
-            )
+            card_border = make_border(2.0 if is_pulsing else 1.5, border_color)
 
             tag_parts = [category or "General"]
             if is_habit:
@@ -2049,11 +2294,9 @@ def main(page: ft.Page):
                     tag_parts.append(f"weekly ({custom_days})")
                 else:
                     tag_parts.append(recurrence)
-            if unit and unit != "None":
-                tag_parts.append(f"unit: {unit}")
-                end_date_val = t[7] if len(t) > 7 else None
-                if end_date_val:
-                    tag_parts.append(f"ends {format_ui_date(end_date_val, 'short_text')}")
+            end_date_val = t[7] if len(t) > 7 else None
+            if end_date_val:
+                tag_parts.append(f"ends {format_ui_date(end_date_val, 'short_text')}")
             if t_rem:
                 tag_parts.append(f"🔔 {format_time_display(t_rem)}")
 
@@ -2085,99 +2328,32 @@ def main(page: ft.Page):
 
             right_items = []
             if has_unit:
-                has_logged_val = (is_done and logged_amt is not None)
-                val_label = format_amt(logged_amt) if has_logged_val else "+"
-                rest_pill_w = 38 if len(val_label) <= 1 else max(46, len(val_label) * 9 + 22)
-                open_pill_w = 122
-
-                unit_text_ctrl = ft.Text(
-                    unit,
-                    size=15,
-                    weight=ft.FontWeight.BOLD,
-                    color=theme_state["accent"],
-                    no_wrap=True,
-                )
-
                 if is_logging_inline:
-                    animate_pill = (just_opened_unit_id == task_id)
-                    input_state = {"val": format_amt(logged_amt)}
-
-                    inline_tf = ft.TextField(
-                        value=input_state["val"],
-                        hint_text="0",
-                        width=46,
+                    just_opened_unit_id = None
+                    unit_tf = ft.TextField(
+                        label=f"Amount ({unit})",
+                        value=format_amt(logged_amt) if logged_amt is not None else "",
+                        width=135,
                         dense=True,
-                        text_size=14,
-                        text_align=ft.TextAlign.CENTER,
-                        text_style=ft.TextStyle(
-                            size=14,
-                            height=1.0,
-                            weight=ft.FontWeight.BOLD,
-                            color=get_text_color(theme_state["surface_card"]),
-                        ),
-                        hint_style=ft.TextStyle(
-                            size=14,
-                            height=1.0,
-                            color=get_subtext_color(theme_state["surface_card"]),
-                        ),
-                        border=ft.InputBorder.NONE,
-                        filled=False,
-                        bgcolor=ft.Colors.TRANSPARENT,
-                        fill_color=ft.Colors.TRANSPARENT,
-                        hover_color=ft.Colors.TRANSPARENT,
-                        focus_color=ft.Colors.TRANSPARENT,
-                        content_padding=ft.Padding(left=2, right=2, top=8, bottom=8),
-                        cursor_color=theme_state["accent"],
-                        on_change=lambda e, st=input_state: st.update({"val": e.control.value}),
+                        autofocus=True,
+                        text_size=12,
+                        border_width=1.5,
+                        focused_border_width=1.5,
+                        border_color=theme_state["accent"],
+                        focused_border_color=theme_state["accent"],
                         on_focus=lambda _: set_typing(True),
                         on_blur=lambda _: set_typing(False),
                     )
-
-                    input_well = ft.Container(
-                        width=50,
-                        height=30,
-                        border_radius=15,
-                        bgcolor=theme_state["surface_card"],
-                        alignment=ft.Alignment(0, 0),
-                        content=inline_tf,
-                    )
-
-                    async def _collapse_pill_and_refresh(
-                        pill_ref: ft.Container,
-                        inner_ref: ft.Container,
-                        collapse_to_w: int,
-                    ):
-                        nonlocal inline_unit_task_id, active_unit_pill_ctrl, active_unit_inner_ctrl
-                        # Fade inner controls out first, then shrink the pill smoothly
-                        inner_ref.animate_opacity = ft.Animation(100, ft.AnimationCurve.EASE_IN)
-                        inner_ref.opacity = 0.0
-                        try:
-                            inner_ref.update()
-                        except Exception:
-                            pass
-                        await asyncio.sleep(0.10)
-                        pill_ref.animate = ft.Animation(180, ft.AnimationCurve.EASE_IN_OUT_CUBIC)
-                        pill_ref.width = collapse_to_w
-                        try:
-                            pill_ref.update()
-                        except Exception:
-                            pass
-                        await asyncio.sleep(0.19)
-                        inline_unit_task_id = None
-                        active_unit_pill_ctrl = None
-                        active_unit_inner_ctrl = None
-                        refresh_schedule_view()
 
                     def submit_inline_unit(
                         e=None,
                         tid=task_id,
                         tname=name,
                         u_str=unit,
-                        tf_ref=inline_tf,
-                        st=input_state,
+                        tf_ref=unit_tf,
                     ):
                         nonlocal inline_unit_task_id
-                        raw_v = (st["val"] if st["val"] is not None else (tf_ref.value or "")).strip().replace(",", ".")
+                        raw_v = (tf_ref.value or "").strip().replace(",", ".")
                         amt_v = None
                         if raw_v:
                             try:
@@ -2186,143 +2362,94 @@ def main(page: ft.Page):
                             except ValueError:
                                 show_message("Enter a valid number (e.g. 12.5 or 12,5)")
                                 return
+                        trigger_completion_feedback(tid, target_date_str)
                         mark_complete_db(tid, completed_dt=f"{target_date_str} 12:00:00", amount=amt_v)
                         check_and_celebrate_habit_milestones(tname)
+                        inline_unit_task_id = None
                         set_typing(False)
                         show_message(f"✓ {tname}" + (f": {amt_v:g} {u_str}" if amt_v is not None else ""))
-                        next_lbl = format_amt(amt_v) if amt_v is not None else "+"
-                        next_w = 38 if len(next_lbl) <= 1 else max(46, len(next_lbl) * 9 + 22)
-                        if active_unit_pill_ctrl is not None and active_unit_inner_ctrl is not None:
-                            try:
-                                page.run_task(
-                                    _collapse_pill_and_refresh,
-                                    active_unit_pill_ctrl,
-                                    active_unit_inner_ctrl,
-                                    next_w,
-                                )
-                                return
-                            except Exception:
-                                pass
-                        inline_unit_task_id = None
                         refresh_schedule_view()
 
-                    def cancel_inline_unit(e=None, cw=rest_pill_w):
+                    def cancel_inline_unit(e=None):
                         nonlocal inline_unit_task_id
-                        set_typing(False)
-                        if active_unit_pill_ctrl is not None and active_unit_inner_ctrl is not None:
-                            try:
-                                page.run_task(
-                                    _collapse_pill_and_refresh,
-                                    active_unit_pill_ctrl,
-                                    active_unit_inner_ctrl,
-                                    cw,
-                                )
-                                return
-                            except Exception:
-                                pass
                         inline_unit_task_id = None
+                        set_typing(False)
                         refresh_schedule_view()
 
-                    inline_tf.on_submit = submit_inline_unit
+                    unit_tf.on_submit = submit_inline_unit
 
-                    save_dot_btn = ft.Container(
-                        width=28,
-                        height=28,
-                        border_radius=14,
-                        bgcolor=theme_state["accent"],
-                        alignment=ft.Alignment(0, 0),
-                        on_click=submit_inline_unit,
-                        tooltip="Save (Enter)",
-                        content=ft.Icon(
-                            ft.Icons.CHECK_ROUNDED,
-                            size=16,
-                            color=get_text_color(theme_state["accent"]),
-                        ),
-                    )
-
-                    cancel_dot_btn = ft.Container(
-                        width=28,
-                        height=28,
-                        border_radius=14,
-                        bgcolor=theme_state["surface_card"],
-                        alignment=ft.Alignment(0, 0),
-                        on_click=cancel_inline_unit,
-                        tooltip="Cancel (Esc)",
-                        content=ft.Icon(
-                            ft.Icons.CLOSE_ROUNDED,
-                            size=15,
-                            color=get_subtext_color(theme_state["surface_card"]),
-                        ),
-                    )
-
-                    pill_controls_box = ft.Container(
-                        opacity=0.0 if animate_pill else 1.0,
-                        animate_opacity=ft.Animation(140, ft.AnimationCurve.EASE_OUT),
+                    inline_capsule = ft.Container(
+                        padding=ft.Padding(left=8, right=6, top=4, bottom=4),
+                        bgcolor=theme_state["box"],
+                        border_radius=8,
+                        border=make_border(1.5, theme_state["accent"]),
+                        animate=ft.Animation(220, ft.AnimationCurve.EASE_OUT_CUBIC),
                         content=ft.Row(
                             [
-                                save_dot_btn,
-                                cancel_dot_btn,
-                                input_well,
+                                unit_tf,
+                                ft.FilledButton(
+                                    content=ft.Text(
+                                        "Log",
+                                        size=11,
+                                        weight=ft.FontWeight.BOLD,
+                                        color=get_text_color(theme_state["accent"]),
+                                    ),
+                                    bgcolor=theme_state["accent"],
+                                    height=34,
+                                    on_click=submit_inline_unit,
+                                ),
+                                ft.IconButton(
+                                    icon=ft.Icons.CLOSE_ROUNDED,
+                                    icon_size=15,
+                                    tooltip="Cancel",
+                                    on_click=cancel_inline_unit,
+                                ),
                             ],
-                            spacing=4,
+                            spacing=6,
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
                             tight=True,
                         ),
                     )
-
-                    input_anim_pill = ft.Container(
-                        width=rest_pill_w if animate_pill else open_pill_w,
-                        height=38,
-                        border_radius=19,
-                        padding=ft.Padding(left=4, right=4, top=0, bottom=0),
-                        alignment=ft.Alignment(1, 0),
-                        bgcolor=theme_state["surface"],
-                        border=make_border(1.5, theme_state["accent"]),
-                        clip_behavior=ft.ClipBehavior.HARD_EDGE,
-                        animate=ft.Animation(190, ft.AnimationCurve.EASE_OUT_CUBIC),
-                        content=pill_controls_box,
-                    )
-                    active_unit_pill_ctrl = input_anim_pill
-                    active_unit_inner_ctrl = pill_controls_box
-                    if animate_pill:
-                        unit_pill_to_animate = (input_anim_pill, pill_controls_box, inline_tf, open_pill_w)
-                        just_opened_unit_id = None
+                    right_items.append(inline_capsule)
                 else:
-                    # Bold (W_800, size=15) number/plus centered cleanly inside the resting circle
-                    input_anim_pill = ft.Container(
-                        width=rest_pill_w,
-                        height=38,
-                        border_radius=19,
-                        bgcolor=theme_state["accent"] if has_logged_val else theme_state["surface"],
-                        border=make_border(
-                            1.5,
-                            theme_state["accent"] if has_logged_val else get_border_color(card_bg),
-                        ),
-                        alignment=ft.Alignment(0, 0),
-                        tooltip="Click to log or edit value",
+                    if is_done and logged_amt is not None:
+                        badge_label = f"{format_amt(logged_amt)} {unit}"
+                        badge_icon = ft.Icons.EDIT_OUTLINED
+                    else:
+                        badge_label = f"{unit}"
+                        badge_icon = ft.Icons.ADD_ROUNDED
+
+                    resting_unit_badge = ft.Container(
+                        padding=ft.Padding(left=10, right=10, top=5, bottom=5),
+                        border_radius=6,
+                        bgcolor=theme_state["accent"] if is_pulsing else theme_state["box"],
+                        border=make_border(1.5, theme_state["accent"]),
+                        animate=ft.Animation(300, ft.AnimationCurve.EASE_OUT),
+                        tooltip=f"Click to log or edit {unit}",
                         on_click=lambda _, tid=task_id, tn=name, us=unit, ca=logged_amt: open_inline_unit_editor(
                             tid, tn, target_date_str, us, ca
                         ),
-                        content=ft.Text(
-                            val_label,
-                            size=15,
-                            weight=ft.FontWeight.W_800,
-                            color=get_text_color(theme_state["accent"]) if has_logged_val else theme_state["accent"],
-                            text_align=ft.TextAlign.CENTER,
-                            no_wrap=True,
+                        content=ft.Row(
+                            [
+                                ft.Text(
+                                    badge_label,
+                                    size=11,
+                                    weight=ft.FontWeight.BOLD,
+                                    color=get_text_color(theme_state["accent"]) if is_pulsing else theme_state["accent"],
+                                ),
+                                ft.Icon(
+                                    badge_icon,
+                                    size=12,
+                                    color=get_text_color(theme_state["accent"]) if is_pulsing else theme_state["accent"],
+                                ),
+                            ],
+                            spacing=4,
+                            tight=True,
                         ),
                     )
-
-                unit_cluster = ft.Row(
-                    [
-                        input_anim_pill,
-                        unit_text_ctrl,
-                    ],
-                    spacing=8,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                    tight=True,
-                )
-                right_items.append(unit_cluster)
+                    if is_pulsing:
+                        active_pulse_badge_ctrl = resting_unit_badge
+                    right_items.append(resting_unit_badge)
 
             right_items.append(ft.Text(tag_text, size=12, color=get_subtext_color(card_bg)))
 
@@ -2392,15 +2519,18 @@ def main(page: ft.Page):
                     just_opened_edit_id = None
                 card_children.append(drawer_wrapper)
 
-            day_col.controls.append(
-                ft.Container(
-                    content=ft.Column(card_children, spacing=0, tight=True),
-                    padding=12,
-                    bgcolor=card_bg,
-                    border_radius=8,
-                    border=card_border,
-                )
+            task_card_ctrl = ft.Container(
+                content=ft.Column(card_children, spacing=0, tight=True),
+                padding=12,
+                bgcolor=card_bg,
+                border_radius=8,
+                border=card_border,
+                animate=ft.Animation(300, ft.AnimationCurve.EASE_OUT),
             )
+            if is_pulsing:
+                active_pulse_card_ctrl = task_card_ctrl
+
+            day_col.controls.append(task_card_ctrl)
 
         if drawer_to_animate is not None:
             try:
@@ -2409,14 +2539,6 @@ def main(page: ft.Page):
                 drawer_to_animate.height = DRAWER_OPEN_H
                 drawer_to_animate.opacity = 1.0
 
-        if unit_pill_to_animate is not None:
-            p_box, in_box, t_box, tgt_w = unit_pill_to_animate
-            try:
-                page.run_task(_expand_unit_pill_smoothly, p_box, in_box, t_box, tgt_w)
-            except Exception:
-                p_box.width = tgt_w
-                in_box.opacity = 1.0
-
         if day_pb_to_animate is not None:
             pb_ctrl, s_p, e_p = day_pb_to_animate
             try:
@@ -2424,6 +2546,9 @@ def main(page: ft.Page):
             except Exception:
                 pb_ctrl.value = e_p
                 pb_ctrl.color = get_saturated_progress_color(e_p)
+
+        if had_prev_day and total_cnt > 0 and prev_day_pct < 0.999 and pct >= 0.999:
+            trigger_mastery_celebration("day", total_cnt)
 
         return day_col
 # >>> SUB-SECTION A4b END: DAY TASKS LIST <<<
@@ -2562,6 +2687,28 @@ def main(page: ft.Page):
             else (theme_state["accent_dim"] if is_selected else get_border_color(row_bg))
         )
 
+        if is_mobile_layout():
+            return ft.Container(
+                padding=10,
+                bgcolor=row_bg,
+                border_radius=8,
+                border=make_border(1.5, border_col),
+                content=ft.Column(
+                    [
+                        ft.Row(
+                            [
+                                date_badge,
+                                ft.Row([pct_badge, quick_day_add], spacing=8, tight=True),
+                            ],
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        ),
+                        middle_content,
+                    ],
+                    spacing=8,
+                ),
+            )
+
         return ft.Container(
             padding=12,
             bgcolor=row_bg,
@@ -2597,7 +2744,8 @@ def main(page: ft.Page):
         week_pct = (week_done_tasks / week_total_tasks) if week_total_tasks > 0 else 0.0
 
         week_pb_to_animate = None
-        prev_week_pct = progress_state["week"] if progress_state["week"] is not None else 0.0
+        had_prev_week = (progress_state["week"] is not None)
+        prev_week_pct = progress_state["week"] if had_prev_week else week_pct
         progress_state["week"] = week_pct
         week_pb = ft.ProgressBar(
             value=prev_week_pct,
@@ -2606,7 +2754,7 @@ def main(page: ft.Page):
             height=7,
             border_radius=4,
         )
-        if abs(week_pct - prev_week_pct) > 0.001:
+        if had_prev_week and abs(week_pct - prev_week_pct) > 0.001:
             week_pb_to_animate = (week_pb, prev_week_pct, week_pct)
 
         weekly_summary_shelf = ft.Container(
@@ -2653,6 +2801,9 @@ def main(page: ft.Page):
                 pb_ctrl.value = e_p
                 pb_ctrl.color = get_saturated_progress_color(e_p)
 
+        if had_prev_week and week_total_tasks > 0 and prev_week_pct < 0.999 and week_pct >= 0.999:
+            trigger_mastery_celebration("week", week_total_tasks)
+
         return ft.Column(
             [weekly_summary_shelf] + [build_week_day_row(d, today_str) for d in all_7_days],
             spacing=8,
@@ -2666,6 +2817,9 @@ def main(page: ft.Page):
         cal = calendar.Calendar(firstweekday=0)
         month_weeks = cal.monthdatescalendar(year, month)
         today_str = datetime.now().strftime("%Y-%m-%d")
+        mob = is_mobile_layout()
+        wk_col_w = 28 if mob else 42
+        row_gap = 3 if mob else 6
 
         month_total_tasks = 0
         month_done_tasks = 0
@@ -2680,11 +2834,13 @@ def main(page: ft.Page):
 
         month_pct = (month_done_tasks / month_total_tasks) if month_total_tasks > 0 else 0.0
 
-        grid_col = ft.Column(spacing=6, expand=True)
+        grid_col = ft.Column(spacing=row_gap, expand=True)
 
         month_pb_to_animate = None
+        had_prev_month = (progress_state["month"] is not None)
+        prev_month_pct = progress_state["month"] if had_prev_month else month_pct
+
         if month_total_tasks > 0:
-            prev_month_pct = progress_state["month"] if progress_state["month"] is not None else 0.0
             progress_state["month"] = month_pct
             month_pb = ft.ProgressBar(
                 value=prev_month_pct,
@@ -2693,7 +2849,7 @@ def main(page: ft.Page):
                 height=7,
                 border_radius=4,
             )
-            if abs(month_pct - prev_month_pct) > 0.001:
+            if had_prev_month and abs(month_pct - prev_month_pct) > 0.001:
                 month_pb_to_animate = (month_pb, prev_month_pct, month_pct)
 
             monthly_summary_shelf = ft.Container(
@@ -2731,23 +2887,24 @@ def main(page: ft.Page):
         else:
             progress_state["month"] = 0.0
 
+        day_headers = ["M", "T", "W", "T", "F", "S", "S"] if mob else ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
         header_row = ft.Row(
             [
                 ft.Container(
-                    width=42,
+                    width=wk_col_w,
                     alignment=ft.Alignment(0, 0),
-                    content=ft.Text("Wk", weight=ft.FontWeight.BOLD, size=11, color=get_subtext_color(theme_state["bg"])),
+                    content=ft.Text("Wk", weight=ft.FontWeight.BOLD, size=10 if mob else 11, color=get_subtext_color(theme_state["bg"])),
                 )
             ]
             + [
                 ft.Container(
                     expand=1,
-                    alignment=ft.Alignment(-1, 0),
-                    content=ft.Text(day_name, weight=ft.FontWeight.BOLD, size=12, color=get_subtext_color(theme_state["bg"])),
+                    alignment=ft.Alignment(0 if mob else -1, 0),
+                    content=ft.Text(day_name, weight=ft.FontWeight.BOLD, size=11 if mob else 12, color=get_subtext_color(theme_state["bg"])),
                 )
-                for day_name in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+                for day_name in day_headers
             ],
-            spacing=6,
+            spacing=row_gap,
         )
         grid_col.controls.append(header_row)
 
@@ -2759,7 +2916,7 @@ def main(page: ft.Page):
             week_badge = ft.GestureDetector(
                 on_double_tap=lambda _, wdt=week_start_dt: jump_to_specific_week(wdt),
                 content=ft.Container(
-                    width=42,
+                    width=wk_col_w,
                     border_radius=6,
                     bgcolor=theme_state["surface_card"] if is_cur_week else theme_state["box"],
                     border=make_border(
@@ -2770,14 +2927,14 @@ def main(page: ft.Page):
                     tooltip=f"Double-click (or double-tap) to inspect Week {iso_wk_num}",
                     content=ft.Text(
                         f"W{iso_wk_num}",
-                        size=11,
+                        size=10 if mob else 11,
                         weight=ft.FontWeight.BOLD,
                         color=theme_state["accent"] if is_cur_week else get_subtext_color(theme_state["box"]),
                     ),
                 ),
             )
 
-            w_row = ft.Row([week_badge], spacing=6, expand=1)
+            w_row = ft.Row([week_badge], spacing=row_gap, expand=1)
             for day_date in week:
                 d_str = day_date.strftime("%Y-%m-%d")
                 in_month = day_date.month == month
@@ -2788,6 +2945,7 @@ def main(page: ft.Page):
                 comp_map = get_completions_for_date(d_str) if in_month else {}
 
                 cell_add_btn = ft.Container(
+                    visible=not mob,
                     padding=2,
                     border_radius=4,
                     tooltip=f"Add task on {day_date.strftime('%d %b %Y')}",
@@ -2815,7 +2973,7 @@ def main(page: ft.Page):
                             [
                                 ft.Text(
                                     f"{len(comp_map)}/{len(tasks)}" if tasks else "",
-                                    size=10,
+                                    size=9 if mob else 10,
                                     color=theme_state["accent"],
                                 ),
                                 cell_add_btn,
@@ -2862,7 +3020,7 @@ def main(page: ft.Page):
                             tooltip="Click to complete / log unit (stays in Month view)",
                             content=ft.Text(
                                 txt_label,
-                                size=10,
+                                size=9 if mob else 10,
                                 color=theme_state["accent"] if done else get_subtext_color(theme_state["box"]),
                                 no_wrap=True,
                             ),
@@ -2874,17 +3032,18 @@ def main(page: ft.Page):
 
                 border_col = theme_state["accent"] if is_today else get_border_color(theme_state["box"])
                 day_box = ft.Container(
-                    padding=6,
+                    padding=4 if mob else 6,
                     bgcolor=theme_state["box"] if in_month else theme_state["surface"],
                     border_radius=6,
                     border=make_border(1.5, border_col),
                     tooltip=f"Double-click (or double-tap) to inspect {day_date.strftime('%a, %d %b %Y')}",
-                    content=ft.Column([cell_header, task_entries_col], spacing=3, expand=True),
+                    content=ft.Column([cell_header, task_entries_col], spacing=2 if mob else 3, expand=True),
                 )
 
                 w_row.controls.append(
                     ft.GestureDetector(
                         expand=1,
+                        on_tap=(lambda _, dt=day_dt: jump_to_specific_day(dt)) if mob else None,
                         on_double_tap=lambda _, dt=day_dt: jump_to_specific_day(dt),
                         content=day_box,
                     )
@@ -2899,6 +3058,9 @@ def main(page: ft.Page):
                 pb_ctrl.value = e_p
                 pb_ctrl.color = get_saturated_progress_color(e_p)
 
+        if had_prev_month and month_total_tasks > 0 and prev_month_pct < 0.999 and month_pct >= 0.999:
+            trigger_mastery_celebration("month", month_total_tasks)
+
         return grid_col
 
     def jump_to_specific_day(dt: datetime):
@@ -2911,7 +3073,7 @@ def main(page: ft.Page):
         progress_state["week"] = None
         progress_state["month"] = None
         refresh_schedule_view()
-    
+
     def jump_to_specific_week(dt: datetime):
         nonlocal current_selected_date, current_view_mode, selected_task_idx, inline_unit_task_id
         current_selected_date = dt
@@ -3129,23 +3291,74 @@ def main(page: ft.Page):
         left_edge_cue = make_edge_nav_strip(ft.Icons.CHEVRON_LEFT_ROUNDED, -1, "Previous (or Scroll / Swipe)")
         right_edge_cue = make_edge_nav_strip(ft.Icons.CHEVRON_RIGHT_ROUNDED, 1, "Next (or Scroll / Swipe)")
 
-        swipeable_body_wrapper = ft.GestureDetector(
-            expand=True,
-            on_horizontal_drag_end=lambda e: shift_date(
-                -1 if (e.primary_velocity or 0) > 250 else (1 if (e.primary_velocity or 0) < -250 else 0)
-            ),
-            content=ft.Row(
+        if is_mobile_layout():
+            sub_header_bar = ft.Column(
                 [
-                    left_edge_cue,
-                    schedule_body_container,
-                    right_edge_cue,
+                    ft.Row(
+                        [
+                            ft.Row([today_btn_pill, quick_add_pill], spacing=8, tight=True),
+                            mode_scroll_zone,
+                        ],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    ft.Container(
+                        alignment=ft.Alignment(0, 0),
+                        content=date_nav_cluster,
+                    ),
                 ],
+                spacing=6,
+            )
+            swipeable_body_wrapper = ft.GestureDetector(
                 expand=True,
-                spacing=4,
-            ),
-        )
+                on_horizontal_drag_end=lambda e: shift_date(
+                    -1 if (e.primary_velocity or 0) > 250 else (1 if (e.primary_velocity or 0) < -250 else 0)
+                ),
+                content=schedule_body_container,
+            )
+        else:
+            sub_header_bar = ft.Row(
+                [
+                    ft.Container(
+                        width=190,
+                        alignment=ft.Alignment(-1, 0),
+                        content=ft.Row(
+                            [today_btn_pill, quick_add_pill],
+                            spacing=12,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            tight=True,
+                        ),
+                    ),
+                    ft.Container(
+                        expand=True,
+                        alignment=ft.Alignment(0, 0),
+                        content=date_nav_cluster,
+                    ),
+                    ft.Container(
+                        width=190,
+                        alignment=ft.Alignment(1, 0),
+                        content=mode_scroll_zone,
+                    ),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            )
+            swipeable_body_wrapper = ft.GestureDetector(
+                expand=True,
+                on_horizontal_drag_end=lambda e: shift_date(
+                    -1 if (e.primary_velocity or 0) > 250 else (1 if (e.primary_velocity or 0) < -250 else 0)
+                ),
+                content=ft.Row(
+                    [
+                        left_edge_cue,
+                        schedule_body_container,
+                        right_edge_cue,
+                    ],
+                    expand=True,
+                    spacing=4,
+                ),
+            )
 
-        # Top-center floating overlay used on Week & Month views (Day uses in-place card input)
         body_with_floating_log = ft.Stack(
             [
                 swipeable_body_wrapper,
@@ -3160,33 +3373,6 @@ def main(page: ft.Page):
                 ),
             ],
             expand=True,
-        )
-
-        sub_header_bar = ft.Row(
-            [
-                ft.Container(
-                    width=190,
-                    alignment=ft.Alignment(-1, 0),
-                    content=ft.Row(
-                        [today_btn_pill, quick_add_pill],
-                        spacing=12,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        tight=True,
-                    ),
-                ),
-                ft.Container(
-                    expand=True,
-                    alignment=ft.Alignment(0, 0),
-                    content=date_nav_cluster,
-                ),
-                ft.Container(
-                    width=190,
-                    alignment=ft.Alignment(1, 0),
-                    content=mode_scroll_zone,
-                ),
-            ],
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
 
         return ft.Column(
@@ -6581,6 +6767,7 @@ def main(page: ft.Page):
                     if not e.control.value:
                         return
                     today_s = datetime.now().strftime("%Y-%m-%d")
+                    trigger_completion_feedback(tid, today_s)
                     schedule_backlog_task_db(tid, today_s)
                     mark_complete_db(tid, completed_dt=f"{today_s} 12:00:00")
                     if backlog_state["date_picker_tid"] == tid:
@@ -6982,19 +7169,6 @@ def main(page: ft.Page):
             return f"🔥 {streak_len}-DAY STREAK! ONE FULL WEEK CRUSHED — LET'S GO!"
         return f"✨ {streak_len}-DAY STREAK! MOMENTUM IS BUILDING — KEEP IT ROLLING!"
 
-    def _normalize_period_date(raw_str: str):
-        """Parse DD-MM-YYYY, DD/MM/YYYY, DD.MM.YYYY, or YYYY-MM-DD into (DD-MM-YYYY, datetime) or (None, None)."""
-        if not raw_str:
-            return None, None
-        cleaned = raw_str.strip().replace("/", "-").replace(".", "-")
-        for fmt in ("%d-%m-%Y", "%Y-%m-%d"):
-            try:
-                dt = datetime.strptime(cleaned, fmt)
-                return dt.strftime("%d-%m-%Y"), dt
-            except ValueError:
-                continue
-        return None, None
-
     def evaluate_habit_goals_live(habit_name: str) -> list:
         """Evaluate goals strictly from `start_date` onward; keep weekly_avg & all_time_avg live/loseable."""
         raw_goals = get_habit_goals_list(habit_name)
@@ -7165,7 +7339,7 @@ def main(page: ft.Page):
         (
             "Section 4 — Unit Goals, Hover Chart & Fullscreen View",
             ft.Icons.TRENDING_UP_ROUNDED,
-            "Goals stay visible as black-and-white striped lines across all graph views and evaluate strictly from the date you create them onward. Charts with 1–3 entries display as bars automatically before unlocking Line mode at 4+ points.",
+            "Goals stay visible across all graph views and evaluate strictly from the date you create them onward: Peak goals are permanent once hit, while Weekly Average and Overall Average goals stay active while your average remains above target. Tap or hover any point to inspect values, or click 'Fullscreen' for an expanded view.",
         ),
     ]
 
@@ -7240,6 +7414,7 @@ def main(page: ft.Page):
                 )
             )
 
+        guide_modal_box.width = min(490, max(280, int(get_viewport_width() - 32)))
         guide_modal_box.bgcolor = theme_state["surface"]
         guide_modal_box.border = make_border(1.5, theme_state["accent"])
         guide_dialog.bgcolor = theme_state["surface"]
@@ -7270,7 +7445,7 @@ def main(page: ft.Page):
                             ft.Row(
                                 [
                                     ft.Icon(icon_s, size=20, color=theme_state["accent"]),
-                                    ft.Text(title_s, size=15, weight=ft.FontWeight.BOLD, color=get_text_color(theme_state["box"])),
+                                    ft.Text(title_s, size=15, weight=ft.FontWeight.BOLD, color=get_text_color(theme_state["box"]), expand=True),
                                 ],
                                 spacing=8,
                             ),
@@ -7333,7 +7508,6 @@ def main(page: ft.Page):
     habit_analytics_state = {
         "start": None,
         "end": None,
-        "period_preset": "all",
         "chart_style": "line",
         "time_bucket": "daily",
         "weekly_agg_mode": "avg",
@@ -7352,6 +7526,9 @@ def main(page: ft.Page):
 
     def sync_target_dropdown_options():
         nonlocal active_heatmap_identifier
+        mob = is_mobile_layout()
+        scope_dropdown.width = min(320, int(get_viewport_width() - 68)) if mob else 210
+        target_dropdown.width = min(320, int(get_viewport_width() - 68)) if mob else 250
         scope_dropdown.border_color = get_border_color(theme_state["box"])
         scope_dropdown.focused_border_color = theme_state["accent"]
         target_dropdown.border_color = get_border_color(theme_state["box"])
@@ -7382,7 +7559,6 @@ def main(page: ft.Page):
         active_heatmap_scope = scope_dropdown.value or "global"
         habit_analytics_state["start"] = None
         habit_analytics_state["end"] = None
-        habit_analytics_state["period_preset"] = "all"
         habit_analytics_state["goal_cal_open"] = False
         habit_analytics_state["editing_consistency"] = False
         habit_analytics_state["chart_fullscreen"] = False
@@ -7394,7 +7570,6 @@ def main(page: ft.Page):
         active_heatmap_identifier = target_dropdown.value
         habit_analytics_state["start"] = None
         habit_analytics_state["end"] = None
-        habit_analytics_state["period_preset"] = "all"
         habit_analytics_state["goal_cal_open"] = False
         habit_analytics_state["editing_consistency"] = False
         habit_analytics_state["chart_fullscreen"] = False
@@ -7419,23 +7594,16 @@ def main(page: ft.Page):
 
         sorted_dates = sorted(data.keys())
         raw_start = datetime.strptime(sorted_dates[0], "%Y-%m-%d")
-        raw_end = datetime.strptime(sorted_dates[-1], "%Y-%m-%d")
+        raw_end = max(datetime.strptime(sorted_dates[-1], "%Y-%m-%d"), datetime.now())
 
-        _, custom_start_dt = _normalize_period_date(habit_analytics_state["start"])
-        _, custom_end_dt = _normalize_period_date(habit_analytics_state["end"])
-
-        if custom_start_dt is not None:
-            start_dt = custom_start_dt
-        else:
+        if habit_analytics_state["start"] is None:
             min_window_start = datetime.now() - timedelta(days=182)
             start_dt = max(raw_start, min_window_start)
-
-        if custom_end_dt is not None:
-            end_dt = custom_end_dt
         else:
-            max_window_end = datetime.now() + timedelta(days=14)
-            end_dt = min(max(raw_end, datetime.now()), max_window_end)
+            start_dt = raw_start
 
+        max_window_end = datetime.now() + timedelta(days=14)
+        end_dt = min(raw_end, max_window_end) if habit_analytics_state["end"] is None else raw_end
         if end_dt < start_dt:
             start_dt = end_dt - timedelta(days=28)
 
@@ -7599,15 +7767,12 @@ def main(page: ft.Page):
         curr_to_goal = bool(habit_analytics_state.get("forecast_to_goal", False))
         curr_lookback = habit_analytics_state.get("lookback_days", None)
 
-        active_series = _build_chart_series(unit_logs, time_bucket=curr_bucket, weekly_agg_mode=curr_wk_agg)
-        n_hist_pts = len(active_series)
-        forced_pillars = (n_hist_pts <= 3)
-
         proj_accent = theme_state["accent"]
         is_dark_bg = (get_text_color(theme_state["bg"]) == "#FFFFFF")
         avg_legend_col = "#F1F5F9" if is_dark_bg else "#0F172A"
+        goal_dot_contrast = "#000000" if is_dark_bg else "#FFFFFF"
 
-        def make_seg_pill(label: str, is_active: bool, fn, is_locked: bool = False):
+        def make_seg_pill(label: str, is_active: bool, fn):
             return ft.Container(
                 padding=ft.Padding(left=11, right=11, top=6, bottom=6),
                 bgcolor=theme_state["accent"] if is_active else theme_state["surface"],
@@ -7623,7 +7788,7 @@ def main(page: ft.Page):
                     weight=ft.FontWeight.BOLD,
                     color=get_text_color(theme_state["accent"])
                     if is_active
-                    else (get_subtext_color(theme_state["surface"]) if is_locked else get_text_color(theme_state["surface"])),
+                    else get_text_color(theme_state["surface"]),
                 ),
             )
 
@@ -7669,22 +7834,16 @@ def main(page: ft.Page):
             ),
         )
 
-        # For 1-3 points, Bars are active automatically; Line unlocks at 4+ points
         style_group = make_segmented_group(
             [
                 make_seg_pill(
-                    "Line (4+ pts)" if forced_pillars else "Line",
-                    (not forced_pillars) and (curr_style == "line"),
-                    (
-                        lambda _: show_message("Bars are used automatically for 1–3 data points. Log 4+ points to switch to Line!")
-                        if forced_pillars
-                        else lambda _: (habit_analytics_state.update({"chart_style": "line"}), load_habits_dashboard())
-                    ),
-                    is_locked=forced_pillars,
+                    "Line",
+                    curr_style == "line",
+                    lambda _: (habit_analytics_state.update({"chart_style": "line"}), load_habits_dashboard()),
                 ),
                 make_seg_pill(
                     "Bars",
-                    forced_pillars or (curr_style == "pillars"),
+                    curr_style == "pillars",
                     lambda _: (habit_analytics_state.update({"chart_style": "pillars"}), load_habits_dashboard()),
                 ),
             ]
@@ -7883,7 +8042,7 @@ def main(page: ft.Page):
             )
         if visible_goals:
             legend_items_row.append(
-                legend_dot("#FFFFFF", "Target Goal (B&W Striped)", border_col="#000000")
+                legend_dot(avg_legend_col, "Target Goal (Dotted)", border_col=goal_dot_contrast)
             )
         if curr_forecast:
             proj_lbl = (
@@ -7952,11 +8111,11 @@ def main(page: ft.Page):
                 ),
             )
 
-        raw_win_w = getattr(getattr(page, "window", None), "width", None) or getattr(page, "width", None) or 1240
+        raw_win_w = get_viewport_width()
         raw_win_h = getattr(getattr(page, "window", None), "height", None) or getattr(page, "height", None) or 820
         overhead_h = 395 if curr_forecast else 318
-        fs_w = max(840, int(raw_win_w - 84)) if is_fullscreen else None
-        fs_h = max(250, int(raw_win_h - overhead_h)) if is_fullscreen else None
+        fs_w = max(290, int(raw_win_w - 58 if is_mobile_layout() else raw_win_w - 84)) if is_fullscreen else None
+        fs_h = max(240, int(raw_win_h - overhead_h)) if is_fullscreen else None
 
         chart_widget = build_area_line_chart_image(
             unit_name,
@@ -7990,7 +8149,6 @@ def main(page: ft.Page):
         sync_target_dropdown_options()
         scope_dropdown.value = active_heatmap_scope
 
-        # --- Zero-Scroll Full-Bleed In-Page Fullscreen Mode for Unit Chart ---
         if (
             habit_analytics_state.get("chart_fullscreen", False)
             and active_heatmap_scope == "habit"
@@ -8027,7 +8185,7 @@ def main(page: ft.Page):
                 habits_view.controls.append(
                     build_shelf(
                         f"{active_heatmap_identifier} ({unit_name}) — Fullscreen Chart",
-                        "Hover over any point, bar, or Avg Line node to inspect values.",
+                        "Tap or hover any point to inspect values.",
                         fs_bundle,
                     )
                 )
@@ -8038,23 +8196,6 @@ def main(page: ft.Page):
 
         habits_view.scroll = ft.ScrollMode.AUTO
         habits_view.controls.clear()
-
-        # Page Header
-        test_celeb_btn = ft.OutlinedButton(
-            content=ft.Text("Test Celebration", size=12, weight=ft.FontWeight.W_600, color=theme_state["accent"]),
-            icon=ft.Icons.EMOJI_EVENTS_ROUNDED,
-            icon_color=theme_state["accent"],
-            style=ft.ButtonStyle(
-                side=ft.BorderSide(1.5, get_border_color(theme_state["bg"])),
-                shape=ft.RoundedRectangleBorder(radius=8),
-            ),
-            tooltip="Preview the non-intrusive Celebration toast + chime",
-            on_click=lambda _: trigger_celebration_popup(
-                headline="7-DAY STREAK MILESTONE!",
-                subtext="Morning Run — One full week unbroken! Keep that momentum rolling!",
-                is_streak=True,
-            ),
-        )
 
         guide_info_btn = ft.Container(
             padding=ft.Padding(left=12, right=12, top=8, bottom=8),
@@ -8088,12 +8229,7 @@ def main(page: ft.Page):
                         spacing=2,
                         expand=True,
                     ),
-                    ft.Row(
-                        [test_celeb_btn, guide_info_btn],
-                        spacing=8,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        tight=True,
-                    ),
+                    guide_info_btn,
                 ],
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -8113,12 +8249,11 @@ def main(page: ft.Page):
             earliest_b, latest_b = get_habit_date_bounds(active_heatmap_identifier)
             ui_earliest = format_ui_date(earliest_b, "numeric")
             ui_latest = format_ui_date(latest_b, "numeric")
-            cur_preset = habit_analytics_state.get("period_preset", "all")
 
             start_field = ft.TextField(
                 label="From (DD-MM-YYYY)",
                 value=habit_analytics_state["start"] or ui_earliest,
-                width=145,
+                width=140,
                 text_size=12,
                 border_width=1.5,
                 focused_border_width=1.5,
@@ -8130,7 +8265,7 @@ def main(page: ft.Page):
             end_field = ft.TextField(
                 label="To (DD-MM-YYYY)",
                 value=habit_analytics_state["end"] or ui_latest,
-                width=145,
+                width=140,
                 text_size=12,
                 border_width=1.5,
                 focused_border_width=1.5,
@@ -8140,9 +8275,8 @@ def main(page: ft.Page):
                 on_blur=lambda _: set_typing(False),
             )
 
-            def apply_quick_period(preset_key: str, days_back: int = None):
+            def apply_quick_period(days_back: int = None):
                 set_typing(False)
-                habit_analytics_state["period_preset"] = preset_key
                 if days_back is None:
                     habit_analytics_state["start"] = None
                     habit_analytics_state["end"] = None
@@ -8153,40 +8287,20 @@ def main(page: ft.Page):
                     habit_analytics_state["end"] = end_d.strftime("%d-%m-%Y")
                 load_habits_dashboard()
 
-            def apply_date_range(e=None):
-                s_norm, s_dt = _normalize_period_date(start_field.value)
-                e_norm, e_dt = _normalize_period_date(end_field.value)
-                if not s_norm or not e_norm:
-                    show_message("Enter valid dates as DD-MM-YYYY (e.g. 01-11-2026)!")
-                    return
-                if e_dt < s_dt:
-                    s_norm, e_norm = e_norm, s_norm
-                habit_analytics_state["start"] = s_norm
-                habit_analytics_state["end"] = e_norm
-                habit_analytics_state["period_preset"] = "custom"
+            def apply_date_range(e):
+                habit_analytics_state["start"] = start_field.value.strip() or None
+                habit_analytics_state["end"] = end_field.value.strip() or None
                 set_typing(False)
                 load_habits_dashboard()
 
-            start_field.on_submit = apply_date_range
-            end_field.on_submit = apply_date_range
-
-            def make_period_chip(lbl: str, p_key: str, days_b):
-                is_act = (cur_preset == p_key)
+            def make_period_chip(lbl: str, days_b):
                 return ft.Container(
                     padding=ft.Padding(left=10, right=10, top=6, bottom=6),
                     border_radius=6,
-                    bgcolor=theme_state["accent"] if is_act else theme_state["surface"],
-                    border=make_border(
-                        1.5,
-                        theme_state["accent"] if is_act else get_border_color(theme_state["surface"]),
-                    ),
-                    on_click=lambda _: apply_quick_period(p_key, days_b),
-                    content=ft.Text(
-                        lbl,
-                        size=11,
-                        weight=ft.FontWeight.BOLD,
-                        color=get_text_color(theme_state["accent"]) if is_act else theme_state["accent"],
-                    ),
+                    bgcolor=theme_state["surface"],
+                    border=make_border(1.5, get_border_color(theme_state["surface"])),
+                    on_click=lambda _: apply_quick_period(days_b),
+                    content=ft.Text(lbl, size=11, weight=ft.FontWeight.W_600, color=theme_state["accent"]),
                 )
 
             apply_btn = ft.FilledButton(
@@ -8201,10 +8315,10 @@ def main(page: ft.Page):
                 ft.Row(
                     [
                         ft.Text("Period:", size=11, weight=ft.FontWeight.BOLD, color=get_subtext_color(theme_state["box"])),
-                        make_period_chip("7D", "7d", 7),
-                        make_period_chip("30D", "30d", 30),
-                        make_period_chip("90D", "90d", 90),
-                        make_period_chip("All Time", "all", None),
+                        make_period_chip("7D", 7),
+                        make_period_chip("30D", 30),
+                        make_period_chip("90D", 90),
+                        make_period_chip("All Time", None),
                         start_field,
                         end_field,
                         apply_btn,
@@ -8286,7 +8400,6 @@ def main(page: ft.Page):
                         scope_dropdown.value = "habit"
                         habit_analytics_state["start"] = None
                         habit_analytics_state["end"] = None
-                        habit_analytics_state["period_preset"] = "all"
                         habit_analytics_state["editing_consistency"] = False
                         load_habits_dashboard()
 
@@ -8342,6 +8455,7 @@ def main(page: ft.Page):
                                 ],
                                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                wrap=is_mobile_layout(),
                             ),
                         )
                     )
@@ -8391,15 +8505,37 @@ def main(page: ft.Page):
         missed_days_val = int(stats.get("missed_days", 0))
         total_due_val = done_days_val + missed_days_val
 
-        stats_row = ft.Row(
-            [
-                make_stat_card("Current Streak", f"{cur_streak_val}", is_accent=True),
-                make_stat_card("Best Streak", f"{stats['longest_streak']}"),
-                make_stat_card("Completion Rate", f"{comp_rate_val:g}%"),
-                make_stat_card("Completed / Missed", f"{done_days_val} done  •  {missed_days_val} missed"),
-            ],
-            spacing=10,
-        )
+        if is_mobile_layout():
+            stats_row = ft.Column(
+                [
+                    ft.Row(
+                        [
+                            make_stat_card("Current Streak", f"{cur_streak_val}", is_accent=True),
+                            make_stat_card("Best Streak", f"{stats['longest_streak']}"),
+                        ],
+                        spacing=8,
+                    ),
+                    ft.Row(
+                        [
+                            make_stat_card("Completion Rate", f"{comp_rate_val:g}%"),
+                            make_stat_card("Done / Missed", f"{done_days_val} • {missed_days_val}"),
+                        ],
+                        spacing=8,
+                    ),
+                ],
+                spacing=8,
+                tight=True,
+            )
+        else:
+            stats_row = ft.Row(
+                [
+                    make_stat_card("Current Streak", f"{cur_streak_val}", is_accent=True),
+                    make_stat_card("Best Streak", f"{stats['longest_streak']}"),
+                    make_stat_card("Completion Rate", f"{comp_rate_val:g}%"),
+                    make_stat_card("Completed / Missed", f"{done_days_val} done  •  {missed_days_val} missed"),
+                ],
+                spacing=10,
+            )
 
         streak_shelf_children = [stats_row]
 
@@ -8697,7 +8833,6 @@ def main(page: ft.Page):
                     lookback_days=curr_lookback,
                 )
 
-                # --- Prominent Goal Setter & Active Goals Cards ---
                 goal_type_dd = ft.Dropdown(
                     label="Goal Type",
                     width=185,
@@ -8921,6 +9056,7 @@ def main(page: ft.Page):
                                 ],
                                 spacing=8,
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                wrap=is_mobile_layout(),
                             ),
                         )
                     )
@@ -8940,6 +9076,7 @@ def main(page: ft.Page):
                                         size=13,
                                         weight=ft.FontWeight.BOLD,
                                         color=theme_state["accent"],
+                                        expand=True,
                                     ),
                                 ],
                                 spacing=6,
@@ -8990,7 +9127,7 @@ def main(page: ft.Page):
                     habits_view.controls.append(
                         build_shelf(
                             f"4. Goals & Progress Chart ({unit_name})",
-                            "Hover over any point, bar, or Avg Line node to inspect values. Click Fullscreen to expand.",
+                            "Tap or hover any point to inspect values. Click Fullscreen to expand.",
                             ft.Column(
                                 [
                                     goals_top_card,
@@ -9002,7 +9139,6 @@ def main(page: ft.Page):
                         )
                     )
 
-        # Weekly Output Trend Shelf (Shown when not already covered by the Unit Chart)
         if not has_unit_chart:
             trends = get_habit_trend_data(active_heatmap_scope, active_heatmap_identifier)
             if trends:
@@ -9010,8 +9146,9 @@ def main(page: ft.Page):
                 if max_val <= 0:
                     max_val = 1
                 trend_col = ft.Column(spacing=6, tight=True)
+                max_bar_px = 140 if is_mobile_layout() else 280
                 for wk, val in list(trends.items())[-8:]:
-                    bar_width = max(10, int((val / max_val) * 280))
+                    bar_width = max(10, int((val / max_val) * max_bar_px))
                     trend_col.controls.append(
                         ft.Row(
                             [
@@ -9392,7 +9529,7 @@ def main(page: ft.Page):
             for t in due_tasks:
                 tid = t[0]
                 if tid in comp_map:
-                    continue  # Skip already completed occurrences
+                    continue
                 t_rem = t[13] if len(t) > 13 else None
                 if not t_rem:
                     continue
@@ -9508,7 +9645,7 @@ def main(page: ft.Page):
             _last_os_schedule_sig = sig
 
             await _ftn_service.cancel_all()
-            for item in future_items[:60]:  # Stay well within iOS 64-notification OS limit
+            for item in future_items[:60]:
                 await _ftn_service.schedule(
                     item["id"],
                     when=item["fire_dt"],
@@ -9520,7 +9657,6 @@ def main(page: ft.Page):
             pass
 
     async def unified_notification_loop():
-        # Request OS notification permission once on startup (needed on Android 13+, iOS, macOS)
         if _ftn_service is not None:
             try:
                 await _ftn_service.request_permissions()
@@ -9532,10 +9668,8 @@ def main(page: ft.Page):
                 now = datetime.now()
                 cur_key = now.strftime("%Y-%m-%d %H:%M")
 
-                # 1. Keep native OS scheduled alarms (mobile lock-screen + desktop) in sync
                 await sync_os_scheduled_notifications(now)
 
-                # 2. Check for any alert firing right now (live desktop toast / in-app banner)
                 for item in _collect_upcoming_alerts(now, horizon_days=14):
                     if item["fire_dt"].strftime("%Y-%m-%d %H:%M") != cur_key:
                         continue
@@ -9651,7 +9785,6 @@ def main(page: ft.Page):
             tooltip=tip,
         )
 
-    # Window Action Handlers
     def win_minimize(e):
         try:
             page.window.minimized = True
@@ -9695,7 +9828,7 @@ def main(page: ft.Page):
         tight=True,
     )
 
-    # Top Header Bar: Stack centers the 5 navigation icons mathematically while keeping window buttons on the right
+    # Desktop Top Header Bar
     top_header_bar = ft.Container(
         padding=ft.Padding(left=12, right=10, top=10, bottom=6),
         height=56,
@@ -9727,14 +9860,86 @@ def main(page: ft.Page):
         ),
     )
 
-    page.padding = 0
-    switch_view(0)
-
-    page.add(
-        top_header_bar,
-        ft.Divider(color=get_border_color(theme_state["bg"]), height=1),
-        ft.Container(content=content_area, padding=ft.Padding(20, 10, 20, 20), expand=True),
+    # Compact Mobile Top Bar (App Title + Settings Gear; main nav moves to bottom bar)
+    mobile_title_txt = ft.Text(
+        "Habit & Task Tracker",
+        size=16,
+        weight=ft.FontWeight.BOLD,
+        color=theme_state["accent"],
     )
+    mobile_top_bar = ft.Container(
+        padding=ft.Padding(left=14, right=8, top=6, bottom=4),
+        height=48,
+        content=ft.Row(
+            [
+                ft.Row(
+                    [
+                        ft.Icon(ft.Icons.CHECK_CIRCLE_ROUNDED, size=19, color=theme_state["accent"]),
+                        mobile_title_txt,
+                    ],
+                    spacing=8,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+                settings_gear_btn,
+            ],
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+    )
+
+    last_layout_is_mobile = None
+
+    def mount_responsive_shell(force_view_refresh: bool = False):
+        nonlocal last_layout_is_mobile
+        mob = is_mobile_layout()
+        last_layout_is_mobile = mob
+        mobile_title_txt.color = theme_state["accent"]
+        settings_gear_btn.icon_color = theme_state["accent"]
+
+        page.controls.clear()
+        if mob:
+            page.navigation_bar = mobile_bottom_nav
+            page.add(
+                ft.SafeArea(
+                    expand=True,
+                    content=ft.Column(
+                        [
+                            mobile_top_bar,
+                            ft.Divider(color=get_border_color(theme_state["bg"]), height=1),
+                            ft.Container(
+                                content=content_area,
+                                padding=ft.Padding(12, 8, 12, 8),
+                                expand=True,
+                            ),
+                        ],
+                        spacing=0,
+                        expand=True,
+                    ),
+                )
+            )
+        else:
+            page.navigation_bar = None
+            page.add(
+                top_header_bar,
+                ft.Divider(color=get_border_color(theme_state["bg"]), height=1),
+                ft.Container(content=content_area, padding=ft.Padding(20, 10, 20, 20), expand=True),
+            )
+
+        if force_view_refresh:
+            switch_view(current_view_index)
+        else:
+            page.update()
+
+    def on_viewport_resize(e):
+        mob_now = is_mobile_layout()
+        if mob_now != last_layout_is_mobile:
+            mount_responsive_shell(force_view_refresh=True)
+        elif current_view_index == 3:
+            load_habits_dashboard()
+
+    page.on_resize = on_viewport_resize
+    page.padding = 0
+    mount_responsive_shell(force_view_refresh=True)
 
 
 ft.run(main)
